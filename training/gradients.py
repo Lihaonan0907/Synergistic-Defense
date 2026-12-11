@@ -2,12 +2,11 @@
 import torch
 
 def stage1_optimizer(model,cfg):
-    lr=cfg.get('lr',.01);scale=cfg.get('enhancement_lr_scale',1.)
-    if not 0<scale<=1:raise ValueError('H must remain trainable with positive LR multiplier <=1')
-    if scale==1.:return torch.optim.SGD(model.parameters(),lr=lr,momentum=.937,weight_decay=.0005)
-    h=list(model.enhancement.parameters());ids={id(p) for p in h}
-    return torch.optim.SGD([{'params':[p for p in model.parameters() if id(p) not in ids],'lr':lr},
-                            {'params':h,'lr':lr*scale}],lr=lr,momentum=.937,weight_decay=.0005)
+    if any(p.requires_grad for p in model.enhancement.parameters()):
+        raise ValueError('Stage-1 high-pass enhancement must be fixed')
+    lr = cfg.get('lr', .01)
+    parameters = [p for p in model.parameters() if p.requires_grad]
+    return torch.optim.SGD(parameters, lr=lr, momentum=.937, weight_decay=.0005)
 
 
 def group_name(name):

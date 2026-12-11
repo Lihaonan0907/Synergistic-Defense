@@ -90,7 +90,7 @@ def main():
         if resuming and parent['run_id']!=run:raise ValueError('Resume must use the same independently trained run')
         for key in ['size','seed','effective_batch','train_manifest','validation_manifest','lr','localizer','afal']:
             if parent['config'].get(key)!=cfg.get(key):raise ValueError('Parent protocol differs at '+key)
-        for key,default in [('enhancement_lr_scale',1.),('clip_policy','global'),('clip_norm',1.)]:
+        for key,default in [('clip_policy','global'),('clip_norm',1.)]:
             if parent['config'].get(key,default)!=cfg.get(key,default):raise ValueError('Parent optimization differs at '+key)
         model.load_state_dict(parent['model']);optimizer.load_state_dict(parent['optimizer']);scaler.load_state_dict(parent['scaler'])
         start_epoch=parent['epoch']+1;best=parent['best_validation_metric']
@@ -156,7 +156,7 @@ def main():
                 norm,gradient_details=clip_gradients(model,cfg,diagnose=(global_step%cfg.get('gradient_log_interval',10)==0),error_if_nonfinite=not scaler.is_enabled())
                 finite=bool(torch.isfinite(norm))
                 gradients={name:float(p.grad.float().norm()) if finite else None for name,p in model.named_parameters()
-                    if p.grad is not None and (name in ['enhancement.kernel','fusion.weight'] or name.endswith('backbone.body.conv1.weight'))}
+                    if p.grad is not None and (name=='fusion.weight' or name.endswith('backbone.body.conv1.weight'))}
                 if finite:scaler.step(optimizer);scaler.update()
                 else:scaler.update(new_scale=max(scaler.get_scale()/2,1.))
                 optimizer.zero_grad(set_to_none=True);global_step+=1;updates+=1;loss_sum+=float(group_loss)

@@ -6,7 +6,7 @@ def signed_normalize(c,eps=1e-6):
     return c/torch.sqrt(c.square()+eps)
 
 
-def vulnerability_scores(loss_base,loss_enhanced,base,enhanced,eps=1e-6,higher_order=False):
+def vulnerability_scores(loss_base,loss_enhanced,base,enhanced,eps=1e-6,higher_order=True):
     # As with ordinary AMP backward, derivative construction runs outside
     # autocast; forward-recorded dtypes remain in the autograd graph.
     with torch.autocast(device_type=loss_base.device.type,enabled=False):

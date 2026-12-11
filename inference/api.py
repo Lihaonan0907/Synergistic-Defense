@@ -24,9 +24,12 @@ def load_model(path,device='cpu',expected_stage=None):
     if bundle.get('schema')!='tdsc_inference_bundle_v1':raise ValueError('Expected exported inference bundle, not a training checkpoint')
     if expected_stage and bundle['stage']!=expected_stage:raise ValueError('Wrong weight stage')
     if any(t.is_floating_point() and not torch.isfinite(t).all() for t in bundle['model'].values()):raise ValueError('Nonfinite weight tensor')
-    c=bundle['config'];localizer=SpectralPatchLocalizer(**c['localizer'])
-    if bundle['stage']=='stage1':model=localizer
-    elif bundle['stage']=='stage2':model=DefenseSystem(localizer,DualDomainRepair(**c['repair']),build_detector(**c['person']),c['mask_threshold'])
+    c=bundle['config']
+    if bundle['stage']=='stage1':model=SpectralPatchLocalizer(**c['localizer'])
+    elif bundle['stage']=='stage2':
+        model=DefenseSystem(SpectralPatchLocalizer(**c['localizer']),DualDomainRepair(**c['repair']),
+                            build_detector(**c['person']),c['mask_threshold'])
+    elif bundle['stage']=='clean_only':model=build_detector(**c['person'])
     else:raise ValueError('Unknown weight stage')
     model.load_state_dict(bundle['model'],strict=True);model.to(device).eval()
     for parameter in model.parameters():parameter.requires_grad_(False)

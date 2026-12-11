@@ -2,13 +2,16 @@
 import argparse,json,time,shutil
 from pathlib import Path
 import torch
-from datasets.manifest import ManifestDataset,collate,read_yolo
-from models.defense import boxes_to_mask
-from training.run import build_localizer,build_system
+from datasets.manifest import ManifestDataset,collate
+from training.run import build_localizer
 from training.runtime import ROOT,load_checkpoint,sha256,write_json,seed_all,code_fingerprint,utcnow
+from inference.api import DefensePredictor,load_model,load_settings
+from models.defense import DefenseSystem
+from models.detectors import build_detector
+from models.repair import DualDomainRepair
 from evaluation.metrics import evaluate,coco_reference
-from evaluation.masks import perturb_mask
-from evaluation.quality import image_quality
+from evaluation.masks import perturb_mask,patch_box_mask
+from evaluation.quality import image_quality,regional_image_quality
 
 
 def replace_frozen_person_detector(system,person):
@@ -24,19 +27,73 @@ def load_trained_model(path,device,allow_smoke=False):
     # Published inference bundles need no optimizer/RNG or initializer file.
     # Native checkpoints remain supported for training-history evaluations.
     if Path(path).resolve().is_relative_to(ROOT/'weights'):
-        from inference.api import load_model
         model,bundle=load_model(path,device)
         return model,{**bundle,'run_id':bundle['metadata']['run_id']}
+    return load_native_model(path,device,allow_smoke)
+
+
+def load_native_model(path, device, allow_smoke=False, expected_stage=None):
     checkpoint=load_checkpoint(path,allow_smoke)
-    if checkpoint['stage']=='stage1':model=build_localizer(checkpoint['config'])
-    elif checkpoint['stage']=='stage2':model=build_system(checkpoint['config'])
+    stage, config = checkpoint['stage'], checkpoint['config']
+    if expected_stage is not None and stage != expected_stage:
+        raise ValueError(f'Expected a {expected_stage} checkpoint, got {stage}')
+    if stage=='stage1':model=build_localizer(config)
     else:
-        from models.detectors import build_detector
-        cfg=dict(checkpoint['config'].get('person',{}))
-        if cfg.get('public_weights'):cfg['public_weights']=str(ROOT/cfg['public_weights'])
-        model=build_detector(**cfg)
+        person_config = dict(config.get('person', {}))
+        if person_config.get('initialization') == 'public_coco':
+            person_config['initialization'] = 'architecture_only_coco'
+        person = build_detector(**person_config)
+        if stage == 'stage2':
+            model = DefenseSystem(build_localizer(config), DualDomainRepair(**config.get('repair', {})),
+                                  person, config.get('mask_threshold', .25))
+        else:
+            model = person
     model.load_state_dict(checkpoint['model'],strict=True);model.to(device).eval()
+    model.requires_grad_(False)
     return model,checkpoint
+
+
+def add_frozen_eval_arguments(parser, checkpoint_option):
+    parser.add_argument('--manifest', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--device', default='cpu')
+    parser.add_argument('--threads', type=int, default=2)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--stage2-weights', type=Path)
+    source.add_argument(checkpoint_option, dest='checkpoint', type=Path)
+    parser.add_argument('--stage1-weights', type=Path)
+
+
+def validate_checkpoint_size(config, settings):
+    size = settings['size']
+    if any(section.get('size', size) != size
+           for section in (config, config.get('person', {}), config.get('localizer', {}))):
+        raise ValueError(f'Checkpoint and frozen inference size ({size}) disagree')
+
+
+def load_frozen_defense(args):
+    settings = load_settings()
+    torch.set_num_threads(args.threads)
+    if args.checkpoint:
+        model, checkpoint = load_native_model(args.checkpoint, args.device, expected_stage='stage2')
+        config = checkpoint['config']
+        if model.mask_threshold != settings['mask_threshold']:
+            raise ValueError('Checkpoint and frozen mask threshold disagree')
+    else:
+        predictor = DefensePredictor(args.stage2_weights, args.device, args.stage1_weights)
+        model, config = predictor.model, predictor.bundle['config']
+    validate_checkpoint_size(config, settings)
+    return model, settings
+
+
+def load_frozen_clean_detector(path, device, settings):
+    sidecar = json.loads(Path(str(path) + '.json').read_text())
+    if 'provenance' in sidecar:
+        model, payload = load_native_model(path, device, expected_stage='clean_only')
+    else:
+        model, payload = load_model(path, device, expected_stage='clean_only')
+    validate_checkpoint_size(payload['config'], settings)
+    return model
 
 
 def metric_bundle(pred,gt):
@@ -95,18 +152,21 @@ def evaluate_config(cfg):
                     predicted,_=model.mask(x)
                     gt_mask=None
                     conditions=cfg.get('mask_conditions',['predicted'])
-                    if 'gt_box_proxy' in conditions:
-                        boxes=read_yolo(r['patch_labels'],(r['width'],r['height']),1).to(device)
-                        boxes*=boxes.new_tensor([x.shape[-1]/r['width'],x.shape[-2]/r['height']]*2)
-                        gt_mask=boxes_to_mask([{'boxes':boxes,'scores':torch.ones(len(boxes),device=device)}],x.shape[-2:])
+                    paired_quality=cfg.get('quality') and batch['clean'] is not None
+                    if 'gt_box_proxy' in conditions or ('predicted' in conditions and paired_quality):
+                        gt_mask=patch_box_mask(r,x.shape[-2:],device)
                     append('unrepaired',model.person.predict(x)[0],r)
                     for condition in conditions:
                         mask=perturb_mask(predicted,condition,gt_mask)
                         repaired=model.repair(x,mask)
                         append('repaired/'+condition,model.person.predict(repaired)[0],r)
-                        if cfg.get('quality') and batch['clean'] is not None:
-                            quality.append({'image_id':r['id'],'mask_condition':condition,
-                                **image_quality(repaired[0],batch['clean'][0].to(device))})
+                        if paired_quality:
+                            clean=batch['clean'][0].to(device)
+                            row={'image_id':r['id'],'mask_condition':condition,**image_quality(repaired[0],clean)}
+                            if condition=='predicted':
+                                row['regional_fidelity']=regional_image_quality(
+                                    x[0],repaired[0],clean,predicted[0],gt_mask[0] if gt_mask is not None else None)
+                            quality.append(row)
                     if cfg.get('evaluate_clean') and batch['clean'] is not None:
                         append('clean',model.person.predict(batch['clean'].to(device))[0],r)
                 if device.type=='cuda':torch.cuda.synchronize()

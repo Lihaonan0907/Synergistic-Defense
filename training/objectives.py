@@ -23,7 +23,7 @@ def stage1_objective(model,x,targets,cfg):
     le,_=model.band_loss(enhanced,x.shape[-2:],targets)
     weighting=cfg.get('weighting','gradient')
     if weighting=='gradient':
-        v=vulnerability_scores(lb,le,base,enhanced,eps=cfg.get('eps',1e-6),higher_order=cfg.get('higher_order',False))
+        v=vulnerability_scores(lb,le,base,enhanced,eps=cfg.get('eps',1e-6),higher_order=cfg.get('higher_order',True))
         weights=adaptive_weights(v,cfg.get('base_weight',10.),cfg.get('kappa',10.),cfg.get('tau',.8))
     elif weighting=='energy':
         v=torch.stack([b.detach().square().mean((1,2,3)).sqrt()/(a.detach().square().mean((1,2,3)).sqrt()+1e-6) for a,b in zip(base,enhanced)],1)

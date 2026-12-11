@@ -192,7 +192,7 @@ def train(cfg,config_path):
                     parameter_gradients={}
                     if stage=='stage1':
                         parameter_gradients={name:float(p.grad.float().norm()) if finite else None for name,p in model.named_parameters()
-                            if p.grad is not None and (name=='enhancement.kernel' or name=='fusion.weight' or name.endswith('backbone.body.conv1.weight'))}
+                            if p.grad is not None and (name=='fusion.weight' or name.endswith('backbone.body.conv1.weight'))}
                     scaler.step(optimizer);scaler.update();optimizer.zero_grad(set_to_none=True);global_step+=1
                     append_jsonl(run_dir/'train.jsonl',{'epoch':epoch+1,'step':global_step,'batch_index':index+1,'phase':phase,'attempt_id':attempt_id,
                         'loss':loss,'terms':terms,'preclip_grad_norm':norm if finite else None,'postclip_group_norm_sums':groups,

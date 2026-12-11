@@ -39,12 +39,11 @@
   "implementation_assumptions": [
     "A01 spectral input topology",
     "A02 boundary convention",
-    "A03 H initialization",
+    "A03 fixed 3x3 zero-sum high-pass kernel (non-trainable buffer, excluded from SGD)",
     "A05 literal coefficient sum/batch mean, global alignment coefficient 10.0",
     "A18 mixed precision BF16, equivalent torch ROIAlign backend; vulnerability remains differentiable",
     "A19 fixed normalization buffers",
-    "A20 per-example deterministic RPN sampling and manual FP32 replica-gradient summation",
-    "A23 H positive LR multiplier .01 (optimization variant)"
+    "A20 per-example deterministic RPN sampling and manual FP32 replica-gradient summation"
   ],
   "paper_comparable": false,
   "run_id": "stage1_from_scratch",
@@ -52,8 +51,6 @@
   "distributed_backend": "nccl",
   "world_size": 4,
   "example_rng_policy": "world_independent",
-  "enhancement_lr_scale": 0.01,
   "require_active_AFAL": true,
-  "minimum_H_kernel_norm": 0.0001,
   "gradient_log_interval": 10
 }

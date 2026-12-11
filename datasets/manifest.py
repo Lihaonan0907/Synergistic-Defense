@@ -60,6 +60,13 @@ class ManifestDataset(Dataset):
     def __getitem__(self,index):
         r=self.records[index]
         x,original=read_rgb(r['image'],self.size)
+        clean=None
+        if r.get('clean'):
+            clean,shape=read_rgb(r['clean'],self.size)
+            if shape!=original:raise ValueError('Clean/attacked dimensions differ')
+        elif self.require_clean:raise ValueError(f'No paired clean image: {r["id"]}')
+        if self.task is None:
+            return {'image':x,'clean':clean,'target':None,'record':r}
         label_key='patch_labels' if self.task=='patch' else 'person_labels'
         label_path=r.get(label_key)
         if self.task=='person' and r.get('person_gt_available') is False:
@@ -73,11 +80,6 @@ class ManifestDataset(Dataset):
         target={'boxes':boxes,'labels':torch.ones(len(boxes),dtype=torch.int64),
                 'image_id':torch.tensor(index),'iscrowd':torch.tensor(r.get('person_iscrowd',[0]*len(boxes)) if self.task=='person' else [0]*len(boxes),dtype=torch.int64),
                 'area':(boxes[:,2]-boxes[:,0])*(boxes[:,3]-boxes[:,1])}
-        clean=None
-        if r.get('clean'):
-            clean,shape=read_rgb(r['clean'],self.size)
-            if shape!=original:raise ValueError('Clean/attacked dimensions differ')
-        elif self.require_clean:raise ValueError(f'No paired clean image: {r["id"]}')
         return {'image':x,'clean':clean,'target':target,'record':r}
 
 

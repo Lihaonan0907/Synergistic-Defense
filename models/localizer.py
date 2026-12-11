@@ -11,10 +11,9 @@ class HighPassEnhancement(nn.Module):
         self.beta=beta
         weight=torch.full((3,1,3,3),-1/8)
         weight[:,:,1,1]=1.
-        self.kernel=nn.Parameter(weight)
+        self.register_buffer('kernel',weight)
     def forward(self,x):
-        # Literal coefficient sums have large gradients. Preserve float32 along
-        # the direct AFAL -> H route while detector convolutions use AMP.
+        # Keep the high-pass convolution in float32 under AMP.
         with torch.autocast(device_type=x.device.type,enabled=False):
             kernel=self.kernel.float()-self.kernel.float().mean((-2,-1),keepdim=True)
             high=nn.functional.conv2d(nn.functional.pad(x.float(),(1,1,1,1),mode='reflect'),kernel,groups=3)
@@ -22,7 +21,7 @@ class HighPassEnhancement(nn.Module):
 
 
 class SpectralPatchLocalizer(nn.Module):
-    def __init__(self,size=416,wave='db2',levels=4,width=16,beta=1.,mode='shared_enhancement',tiny=False,roi_backend='native'):
+    def __init__(self,size=416,wave='db2',levels=4,width=16,beta=1.,mode='paper_literal',tiny=False,roi_backend='native'):
         super().__init__()
         if mode not in ['paper_literal','shared_enhancement']:raise ValueError(mode)
         self.mode=mode

@@ -98,6 +98,39 @@ Training saves native checkpoints; inference expects exported bundles, and this
 repository does not currently provide a native-checkpoint export utility. See
 [weight requirements](weights/README.md) before running inference or evaluation.
 
+### Regional fidelity and clean-accuracy evaluations
+
+Table XIV uses paired attacked and clean images grouped by the manifest's
+`attack` field. Patch annotations are optional and enable the GT-box region.
+Table XXI uses a clean-image manifest with complete person GT and a
+`clean_only` detector checkpoint or inference bundle with its SHA-256 sidecar.
+
+```bash
+python scripts/eval_repair_fidelity.py --manifest data/manifests/stage2_test.jsonl --stage1-weights weights/stage1_best.pt --stage2-weights weights/stage2_best.pt --output outputs/table14 --device cpu
+python scripts/eval_clean_factorial.py --manifest data/manifests/clean_test.jsonl --clean-detector checkpoints/clean_only/best.pth --stage1-weights weights/stage1_best.pt --stage2-weights weights/stage2_best.pt --output outputs/table21 --device cpu
+```
+
+For a complete native defense checkpoint, replace both Stage weight options
+with `--checkpoint checkpoints/stage2/best.pth` for Table XIV or
+`--stage2-checkpoint checkpoints/stage2/best.pth` for Table XXI. Native
+checkpoints and their provenance sidecars are read from the project
+`checkpoints/` directory.
+
+Fidelity evaluation writes `per_image_fidelity.json`, `per_attack_fidelity.csv`,
+and `summary_table14.json`. It averages image metrics within each attack
+before taking the attack macro-average. Empty regions are excluded from their
+respective regional means and their sample counts are reported. PSNR for zero
+MSE is encoded as null with an explicit infinity indicator. The maximum change
+outside the predicted mask is computed on the raw repair tensor.
+
+Clean factorial evaluation writes `table21_clean_factorial.json` and
+`table21_clean_factorial.csv`, with AP50 for all four settings, false patch
+statistics at the mask threshold, and the A → C → D decomposition.
+
+```bash
+python -m unittest tests/test_portable.py tests/test_release_contract.py tests/test_stage1_afal.py -v
+```
+
 ## Demonstration Videos
 
 [Watch the supplementary demonstration videos](https://drive.google.com/drive/folders/1lpCOSaDeDZgQkG4PL94qWd_tSS_Zd3Ug?usp=drive_link).
