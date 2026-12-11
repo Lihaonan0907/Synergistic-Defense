@@ -6,6 +6,7 @@ from skimage.metrics import structural_similarity
 
 from evaluation.quality import regional_image_quality
 from models.localizer import SpectralPatchLocalizer
+from models.roi_backend import HigherOrderMultiScaleRoIAlign
 from training.gradients import stage1_optimizer
 from training.objectives import stage1_objective
 
@@ -14,7 +15,7 @@ class Stage1AFALTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(2)
         torch.manual_seed(2026)
-        self.model = SpectralPatchLocalizer(size=64, width=4, tiny=True, roi_backend='torch')
+        self.model = SpectralPatchLocalizer(size=64, width=4, tiny=True)
 
     def test_fixed_highpass_kernel_not_trainable(self):
         model = self.model
@@ -34,13 +35,13 @@ class Stage1AFALTests(unittest.TestCase):
 
     def test_stage1_alignment_updates_detector_not_H(self):
         model = self.model
+        self.assertEqual(model.mode, 'paper_literal')
+        self.assertIsInstance(model.detection.detector.roi_heads.box_roi_pool, HigherOrderMultiScaleRoIAlign)
         before = model.enhancement.kernel.clone()
         image = torch.rand(1, 3, 64, 64)
         targets = [{'boxes': torch.tensor([[12., 15., 32., 39.]]), 'labels': torch.tensor([1])}]
         optimizer = stage1_optimizer(model, {})
-        loss, terms = stage1_objective(
-            model, image, targets, {'higher_order': True, 'weighting': 'gradient'}
-        )
+        loss, terms = stage1_objective(model, image, targets, {})
 
         terms['alignment'].backward(retain_graph=True)
         detector_gradients = [p.grad for p in model.detection.parameters() if p.grad is not None]

@@ -12,10 +12,10 @@ Dual-Domain Repair → Person Detection**. Stage 1 localizes adversarial patches
 using wavelet features and adaptive frequency-domain learning. Stage 2 combines
 spatial and frequency-domain repair with a downstream person detector.
 
-Some implementation details not fixed by the paper use explicit assumptions;
-see [implementation notes](docs/IMPLEMENTATION.md).
-The current configurations use db2 for localization and db6 for repair; they
-have not been validated by retraining.
+The reference configurations use four-level db2 wavelet decomposition with a
+fixed 3×3 zero-sum high-pass operator for Stage-1 localization and four-level
+db6 decomposition for Stage-2 repair. See the
+[implementation notes](docs/IMPLEMENTATION.md) for architecture and runtime details.
 
 ## Installation
 
@@ -52,9 +52,9 @@ tests/        Lightweight tests
 
 **Model weights and datasets are not included.** Inference requires compatible
 Stage-1 and Stage-2 exported bundles with SHA-256 JSON sidecars. The Stage-1
-weights must match the frozen localizer inside the Stage-2 bundle. The supplied
-sidecars in `weights/` record hashes for earlier bundles, which may not match the
-current configurations; see [weight requirements](weights/README.md). No download is provided.
+weights must match the frozen localizer inside the Stage-2 bundle. Prepare your
+own manifests and supply compatible bundles with their matching sidecars. See
+the [weight requirements](weights/README.md) for bundle and checkpoint formats.
 
 ### Inference
 
